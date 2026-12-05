@@ -417,6 +417,18 @@ export function saveEnv(updates: Record<string, string>): Promise<{ ok: boolean;
   });
 }
 
+/**
+ * 构造「在对话中执行技能」的指令文本。
+ *
+ * 与后端 /api/skill 的 `请执行 /{skill}，内容如下：` 保持同一形状，但**不内联画像前缀**
+ * —— 画像由对话链路（chat_turn_message）统一注入，这里再拼一遍会重复。
+ * 之所以让技能执行走对话流：弹窗的同步调用没有 job/事件日志/断线重连，
+ * 进度与详情无处可看；走对话流后复用 turn_id、SSE 回放与断线续接，任务可跟进。
+ */
+export function skillPrompt(skill: string, input: string): string {
+  return `请执行 /${skill}，内容如下：\n\n${input}`;
+}
+
 export function executeSkill(skill: string, input: string, persona?: string): Promise<SkillResponse> {
   return request<SkillResponse>('/api/skill', {
     method: 'POST',

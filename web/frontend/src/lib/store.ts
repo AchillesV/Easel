@@ -276,6 +276,27 @@ export function generateSessionTitle(message: string, _seed = message): string {
     : title;
 }
 
+/**
+ * 技能任务的会话标题：技能显示名 + 用户输入摘要。
+ *
+ * 不能直接用 generateSessionTitle(原始指令)：首条消息形如
+ * 「请执行 /skill-algorithm-updates，内容如下：…」，会把斜杠指令泄漏进标题，
+ * 还会被截成「执行 /skill-algorith」这种无意义片段。
+ */
+export function generateSkillTitle(skillLabel: string, input: string): string {
+  const label = (skillLabel || '技能').trim();
+  const brief = input
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const room = TITLE_MAX_CHARS - Array.from(label).length - 3;   // 「label：摘要」里的冒号与省略号
+  const head = Array.from(brief).slice(0, Math.max(4, room)).join('').replace(/[，,、：:\s]+$/g, '');
+  const title = head ? `${label}：${head}` : label;
+  const chars = Array.from(title);
+  return chars.length > TITLE_MAX_CHARS ? `${chars.slice(0, TITLE_MAX_CHARS).join('')}…` : title;
+}
+
 export function updateSessionTitle(session: ChatSession): void {
   const first = Array.isArray(session.messages) ? session.messages[0] : undefined;
   if (first && session.title === 'New Chat') {

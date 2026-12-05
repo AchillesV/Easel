@@ -17,6 +17,10 @@ import {
 
 interface SkillPageProps {
   persona: string;
+  /** 在对话中执行技能：新建会话并跳到对话页（进度/详情在对话里可见，可追问） */
+  onRunInChat?: (skill: string, input: string, label?: string) => void;
+  /** API 直连模式没有本机工具，技能无法执行 */
+  apiDirect?: boolean;
 }
 
 type IconC = ComponentType<{ size?: number }>;
@@ -76,7 +80,7 @@ const LAYER_DESC: Record<string, string> = {
   publish: '发布层技能', attribute: '归因层技能', general: '通用技能', other: '技能',
 };
 
-export default function SkillPage({ persona }: SkillPageProps) {
+export default function SkillPage({ persona, onRunInChat, apiDirect }: SkillPageProps) {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -181,6 +185,8 @@ export default function SkillPage({ persona }: SkillPageProps) {
           persona={persona}
           onClose={() => setSelected(null)}
           onConfigured={load}
+          onRunInChat={onRunInChat}
+          apiDirect={apiDirect}
         />
       )}
     </div>

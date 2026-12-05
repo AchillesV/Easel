@@ -277,7 +277,10 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
           {isStreaming && (stream!.questions?.length ?? 0) > 0 && (
             <QuestionCards questions={stream!.questions || []} onDone={(qid) => onQuestionAnswered?.(qid)} onClosed={onQuestionClosed} />
           )}
-          {session.pendingTurnId && <RunRecovery key={session.pendingTurnId} turnId={session.pendingTurnId} />}
+          {/* 恢复面板只在「本标签没有活跃流」时出现：有活跃流说明这一轮正由 stream 实时驱动，
+              进度已在气泡里显示；此时再挂一块「上次记录为执行中」只是噪音，且误导用户
+              以为需要手动核验。pendingTurnId 在正常流式期间一直有值，不能单独作为判据。 */}
+          {session.pendingTurnId && !isStreaming && <RunRecovery key={session.pendingTurnId} turnId={session.pendingTurnId} />}
           <div ref={messagesEndRef} />
         </div>
       </div>

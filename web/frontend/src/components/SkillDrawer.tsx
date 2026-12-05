@@ -10,9 +10,13 @@ interface SkillDrawerProps {
   persona: string;
   onClose: () => void;
   onConfigured: () => void;   // 保存 API 后通知父组件刷新卡片状态
+  /** 在对话中执行：新建会话并跳到对话页，进度/详情在对话里实时可见、可追问 */
+  onRunInChat?: (skill: string, input: string, label?: string) => void;
+  /** API 直连模式没有本机工具，技能无法执行 */
+  apiDirect?: boolean;
 }
 
-export default function SkillDrawer({ skillName, persona, onClose, onConfigured }: SkillDrawerProps) {
+export default function SkillDrawer({ skillName, persona, onClose, onConfigured, onRunInChat, apiDirect }: SkillDrawerProps) {
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [loadErr, setLoadErr] = useState('');
 
@@ -81,6 +85,15 @@ export default function SkillDrawer({ skillName, persona, onClose, onConfigured 
   };
 
   const blocked = detail?.needsApi && !detail.apiConfigured;
+  // API 直连模式没有本机工具，技能执行会被后端 409 拒绝；这里提前拦下并说明原因
+  const unavailable = !!apiDirect;
+
+  const handleRunInChat = () => {
+    if (!input.trim() || !onRunInChat || blocked || unavailable) return;
+    // 关掉弹窗再执行：任务在新会话里跑，进度在对话页看
+    onClose();
+    onRunInChat(detail?.name || skillName, input.trim(), displayName(skillName));
+  };
 
   return (
     <div className="drawer-overlay" onClick={onClose}>
@@ -197,6 +210,11 @@ export default function SkillDrawer({ skillName, persona, onClose, onConfigured 
                 该 SKILL 需要先配置上面的 API 才能运行。
               </div>
             )}
+            {unavailable && (
+              <div style={{ fontSize: 13, color: 'var(--amber)', marginBottom: 10 }}>
+                当前是 API 直连模式，没有本机工具，无法执行 SKILL。请到设置里切回 Agent 运行时。
+              </div>
+            )}
             <textarea
               className="field"
               placeholder="输入内容，例如主题 / 素材 / 要求…"
@@ -204,13 +222,27 @@ export default function SkillDrawer({ skillName, persona, onClose, onConfigured 
               onChange={(e) => setInput(e.target.value)}
               style={{ minHeight: 100 }}
             />
-            <div style={{ marginTop: 10 }}>
-              <button className="btn btn-primary" onClick={handleRun} disabled={running || !input.trim() || blocked}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+              {onRunInChat && (
+                <button className="btn btn-primary" onClick={handleRunInChat}
+                  disabled={!input.trim() || blocked || unavailable}
+                  title="新建一个对话并在其中执行；进度和详情实时显示，可继续追问">
+                  在对话中执行
+                </button>
+              )}
+              <button className={onRunInChat ? 'btn' : 'btn btn-primary'} onClick={handleRun}
+                disabled={running || !input.trim() || blocked || unavailable}
+                title={onRunInChat ? '在弹窗里直接跑完，只显示最终结果（不进入对话）' : undefined}>
                 {running
                   ? <><span className="spinner" style={{ width: 14, height: 14, margin: 0 }} />执行中…</>
-                  : '执行'}
+                  : onRunInChat ? '在此直接执行' : '执行'}
               </button>
             </div>
+            {onRunInChat && (
+              <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 8 }}>
+                「在对话中执行」会新建一个对话，任务进度、步骤与结果都在对话里显示，可以继续追问。
+              </div>
+            )}
             {runErr && <div style={{ color: 'var(--red)', fontSize: 13, marginTop: 10 }}>{runErr}</div>}
             {resultHtml && (
               <div className="skill-result" dangerouslySetInnerHTML={{ __html: resultHtml }} />

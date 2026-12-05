@@ -15,7 +15,7 @@ import BreakdownPage from './components/BreakdownPage';
 import SubNav from './components/SubNav';
 import OnboardingWizard from './components/OnboardingWizard';
 import SettingsPanel from './components/SettingsPanel';
-import { fetchStatus, fetchPersonas, streamChat, fetchLastTurn, stopChat } from './lib/api';
+import { fetchStatus, fetchPersonas, streamChat, fetchLastTurn, stopChat, skillPrompt } from './lib/api';
 import type { PersonaItem, UploadedFile, ChatQuestion } from './lib/api';
 import { availablePersona, parsePersonas } from './lib/personas';
 import { questionStatus } from './lib/api';
@@ -28,6 +28,7 @@ import {
   loadActiveId,
   saveActiveId,
   stashComposerDraft,
+  generateSkillTitle,
 } from './lib/store';
 import type { ChatSession, ChatMessage, StreamState } from './lib/store';
 
@@ -561,6 +562,7 @@ export default function App() {
     attachments: UploadedFile[] = [],
     legacyAgentText?: string,
     truncateAt?: number,
+    presetTitle?: string,   // 技能任务：标题用「技能名：输入摘要」，避免斜杠指令泄漏成标题
   ) => {
     const visible = displayText.trim();
     const agentMessage = (legacyAgentText || displayText).trim();
@@ -580,7 +582,11 @@ export default function App() {
             ...(legacyAgentText && legacyAgentText !== visible ? { agentContent: legacyAgentText } : {}),
           } as ChatMessage],
         };
-        updateSessionTitle(updated);
+        if (presetTitle) {
+          if (updated.title === 'New Chat') updated.title = presetTitle;
+        } else {
+          updateSessionTitle(updated);
+        }
         return updated;
       });
       saveSessions(next);
@@ -613,6 +619,20 @@ export default function App() {
     setActiveSessionId(ns.id);
     setCurrentPage('chat');
     sendUserAndStream(ns.id, prompt);
+  }, [selectedPersona, sendUserAndStream]);
+
+  // 技能库弹窗「在对话中执行」：新建独立会话 → 跳对话页 → 走流式链路。
+  // 任务因此进入会话历史，进度/详情在对话气泡实时可见，可继续追问。
+  // 每次新建会话（而非追加到当前会话），避免技能任务与无关历史混在一起。
+  const handleRunSkill = useCallback((skill: string, input: string, label?: string) => {
+    const text = input.trim();
+    if (!skill || !text) return;
+    const ns = createSession(selectedPersona || undefined);
+    setSessions((prev) => { const u = [ns, ...prev]; saveSessions(u); return u; });
+    setActiveSessionId(ns.id);
+    setCurrentPage('chat');
+    sendUserAndStream(ns.id, skillPrompt(skill, text), [], undefined, undefined,
+      generateSkillTitle(label || skill, text));
   }, [selectedPersona, sendUserAndStream]);
 
   const handleStopStream = useCallback((sessionId: string) => {
@@ -824,7 +844,7 @@ export default function App() {
       case 'breakdown':
         return <BreakdownPage persona={selectedPersona} />;
       case 'skills':
-        return <SkillPage persona={selectedPersona} />;
+        return <SkillPage persona={selectedPersona} onRunInChat={handleRunSkill} apiDirect={apiDirect} />;
       case 'outputs':
         return <OutputsPage jumpPath={outputsJump} onJumpHandled={clearOutputsJump} />;
       case 'accounts':

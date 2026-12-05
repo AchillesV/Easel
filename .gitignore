@@ -75,6 +75,11 @@ profiles/*/
 .drama_run/
 .drama_tmp/
 .claude/
+# 技能验证时抓取的网页快照等一次性残留
+_scratch_*
+
+# 智能体本地数据（项目记忆/会话日志，仅本机有效，不入库）
+.workbuddy/
 
 # SKILL 自研原始版本（保留备查，含嵌套 git 仓库，不入库）
 skill-test/
