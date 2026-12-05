@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .base import HarnessError
 
-IDS = ("api", "openclaw", "opencode", "codex", "acp", "hermes")
+IDS = ("api", "openclaw", "opencode", "codex", "acp", "hermes", "pi")
 CODEX_EFFORTS = ("", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
 

@@ -163,7 +163,7 @@ export default function HarnessSettings({ onChange, onSelect, previewRequest, on
           <div className="settings-field">
             <label className="settings-field-label" htmlFor="harness-model">模型覆盖</label>
             <div className="settings-field-body">
-              {(runtime === 'codex' || runtime === 'opencode' || runtime === 'hermes') && (
+              {(runtime === 'codex' || runtime === 'opencode' || runtime === 'hermes' || runtime === 'pi') && (
                 <div className="settings-native-models">
                   <SettingsSelect label="原生模型" value={model} disabled={busy || settings?.locked}
                     options={[
@@ -180,7 +180,8 @@ export default function HarnessSettings({ onChange, onSelect, previewRequest, on
               <input id="harness-model" className="mock" value={model} disabled={busy || settings?.locked} maxLength={240}
               onChange={(event) => { setModel(event.target.value); setEffort(''); }}
               placeholder={runtime === 'codex' ? '留空使用 Codex 原生配置'
-                : runtime === 'hermes' ? '留空使用 Hermes 原生配置' : 'provider/model；留空使用原生配置'} />
+                : runtime === 'hermes' ? '留空使用 Hermes 原生配置'
+                : runtime === 'pi' ? 'provider/model，例如 local-llamacpp/ternary-bonsai-2-27b' : 'provider/model；留空使用原生配置'} />
               <p className="desc">可从原生 CLI 列表选择，也可手动填写；留空沿用原生默认模型，不修改其它底座的供应商配置。
                 模型是否可用仍取决于当前账号、供应商和原生 CLI 支持。</p>
               {modelNote && <p className="desc" role="status">{modelNote}</p>}

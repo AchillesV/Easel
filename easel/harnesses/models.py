@@ -5,6 +5,7 @@ import asyncio
 import os
 import signal
 from dataclasses import replace
+from pathlib import Path
 
 from easel import __version__
 
@@ -131,6 +132,42 @@ async def available_models(runtime: str, request: RunRequest) -> list[dict]:
                   for identifier in output.decode("utf-8").splitlines()
                   if _valid_id(identifier) and "/" in identifier and not any(
                       character.isspace() for character in identifier)]
+    elif runtime == "pi":
+        from .commands import pi_command
+        node, script = pi_command()
+        env = {**request.env, "EASEL_ROOT": str(request.cwd.resolve()),
+               "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        process = await asyncio.create_subprocess_exec(
+            node, script, "--list-models",
+            cwd=str(request.cwd), env=env, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, start_new_session=os.name != "nt")
+        try:
+            output, _ = await asyncio.wait_for(process.communicate(), 25)
+            if len(output) > 1024 * 1024:
+                raise HarnessError("pi 模型列表过大")
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+        default_provider = default_model = ""
+        try:
+            settings_file = Path(os.path.expanduser("~")) / ".pi" / "agent" / "settings.json"
+            import json as _json
+            saved = _json.loads(settings_file.read_text(encoding="utf-8"))
+            default_provider = str(saved.get("defaultProvider") or "")
+            default_model = str(saved.get("defaultModel") or "")
+        except (OSError, ValueError):
+            pass
+        models = []
+        for line in output.decode("utf-8", "replace").splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 2 or not _valid_id(parts[0]):
+                continue
+            identifier = f"{parts[0]}/{parts[1]}"
+            if not _valid_id(identifier):
+                continue
+            models.append({"id": identifier, "label": identifier,
+                           "default": parts[0] == default_provider and parts[1] == default_model})
     else:
         raise HarnessError("此底座不支持原生模型列表")
     unique = {}

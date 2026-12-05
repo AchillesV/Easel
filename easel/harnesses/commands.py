@@ -66,6 +66,36 @@ def base_command(name: str) -> list[str]:
     raise HarnessError(f"{name} 的 Windows npm 启动入口不存在，请重新安装 CLI")
 
 
+def pi_command() -> tuple[str, str]:
+    """Resolve pi to `node + cli.js`; its npm shim is a .cmd that needs a shell."""
+    failure = HarnessError(
+        "pi CLI 未安装或不在 PATH，请运行 npm install -g @earendil-works/pi-coding-agent")
+    executable = shutil.which("pi")
+    roots = []
+    if executable:
+        path = Path(executable)
+        # npm puts a bash shim (`pi`), a .cmd and .ps1 in the same directory.
+        roots.append(path.parent if path.suffix.lower() in (".cmd", ".bat", ".ps1", "") else path.parent)
+    for candidate in ("%APPDATA%/npm", "~/AppData/Roaming/npm", "~/.npm-global/bin", "/usr/local/bin"):
+        expanded = Path(os.path.expandvars(candidate.replace("/", os.sep))).expanduser()
+        if expanded.is_dir():
+            roots.append(expanded)
+    seen = set()
+    for root in roots:
+        if root in seen:
+            continue
+        seen.add(root)
+        script = root / "node_modules" / "@earendil-works" / "pi-coding-agent" / "dist" / "bundle" / "cli.js"
+        if not script.is_file():
+            continue
+        node = root / ("node.exe" if os.name == "nt" else "node")
+        if not node.is_file():
+            node = Path(shutil.which("node") or "")
+        if node.is_file():
+            return str(node), str(script)
+    raise failure
+
+
 def acp_command(cwd: Path) -> tuple[str, ...]:
     from .store import read_json
     config = read_json(cwd / "outputs" / "_harness" / "acp.json")

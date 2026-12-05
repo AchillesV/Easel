@@ -389,10 +389,15 @@ def clone_openai(a, out: Path) -> Path:
     key = require_env("VOICE_API_KEY")
     base = require_env("VOICE_BASE_URL").rstrip("/")
     model = a.model or os.environ.get("VOICE_MODEL", "").strip() or "tts-1"
-    voice = a.voice_id or "alloy"
+    voice = (a.voice_id or os.environ.get("VOICE_NARRATOR_VOICE_ID", "").strip()
+             or "alloy")
     text = a.text
+    # 本地服务常常只出 wav（例如 Qwen3-TTS）；用 VOICE_RESPONSE_FORMAT 指定请求格式，
+    # 需要别的容器时本地转码，避免服务端 400。
+    requested = (os.environ.get("VOICE_RESPONSE_FORMAT", "").strip().lower()
+                 or out.suffix.lstrip(".") or "mp3")
     payload: dict[str, Any] = {"model": model, "voice": voice,
-                               "response_format": out.suffix.lstrip(".") or "mp3",
+                               "response_format": requested,
                                "speed": a.speed}
     instr = instruct_text(getattr(a, "emotion", None))
     if instr:
@@ -411,11 +416,36 @@ def clone_openai(a, out: Path) -> Path:
         data=json.dumps(payload).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                  "User-Agent": UA}, method="POST")
+    timeout_s = int(os.environ.get("VOICE_HTTP_TIMEOUT", "600"))
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            return _save_bytes(resp.read(), out)
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = resp.read()
     except urllib.error.HTTPError as exc:
         fail(f"openai 兼容 HTTP {exc.code}：{exc.read().decode('utf-8', 'replace')[:300]}")
+        return out
+    wanted = out.suffix.lstrip(".").lower()
+    if requested and wanted and requested != wanted:
+        return _reencode(data, requested, out)
+    return _save_bytes(data, out)
+
+
+def _reencode(data: bytes, src_format: str, out: Path) -> Path:
+    """把服务端返回的音频转成 out 的容器（wav 端点 → mp3 时使用）。"""
+    import shutil as _shutil
+    import subprocess
+    import tempfile
+    exe = _shutil.which("ffmpeg")
+    if not exe:
+        fail(f"服务端返回 {src_format}，转成 {out.suffix.lstrip('.') or 'mp3'} 需要 ffmpeg；"
+             "请安装 ffmpeg，或把 VOICE_RESPONSE_FORMAT 设为 out 的后缀")
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / f"in.{src_format}"
+        source.write_bytes(data)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.run([exe, "-y", "-hide_banner", "-loglevel", "error",
+                               "-i", str(source), str(out)], capture_output=True, text=True)
+    if proc.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
+        fail(f"音频转码失败：{(proc.stderr or '').strip()[:200]}")
     return out
 
 

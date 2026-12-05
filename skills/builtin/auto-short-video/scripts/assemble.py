@@ -554,7 +554,7 @@ def cmd_assemble(args) -> int:
                             font=getattr(args, "sub_font", None) or DEFAULT_SUB_FONT,
                             font_size=getattr(args, "sub_size", None),
                             margin_v=getattr(args, "sub_margin_v", None))
-            escaped = str(ass_path).replace("'", "\\'").replace(":", "\\:")
+            escaped = str(ass_path).replace("\\", "/").replace("'", "\\'").replace(":", "\\:")
             _run(["ffmpeg", "-y", "-i", str(stage),
                   "-vf", f"subtitles='{escaped}'",
                   "-c:a", "copy", str(delivery)])

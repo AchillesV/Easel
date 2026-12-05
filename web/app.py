@@ -54,7 +54,7 @@ from easel.manual_publish import build_package, publishing_mode
 from easel.direct_api import (DirectAPIError, SYSTEM_PROMPT, api_config, api_mode,
                               history_path, read_settings, stream_chat)
 from easel.chat_runs import DirectChatRun, durable_call
-from easel.run_store import RunConflict, RunStore, UnsupportedSchema
+from easel.run_store import InvalidTransition, RunConflict, RunStore, UnsupportedSchema
 from easel import harnesses
 from easel.harnesses import store as harness_store
 from easel.harnesses.base import HarnessError, RunRequest
@@ -573,6 +573,14 @@ async def _lifespan(_app: FastAPI):
     """应用生命周期：关机时回收公众号扫码进程（替代已弃用的 on_event）。"""
     global _HARNESS_LOOP
     _HARNESS_LOOP = asyncio.get_running_loop()
+    # 新进程起来时，本机不可能有它自己派发的执行者；凡仍标 running 的都是上一个
+    # 进程被强杀留下的孤儿（锁会被跳过，不会误伤其它真在跑的实例）。
+    try:
+        orphans = await asyncio.to_thread(_reconcile_orphan_runs)
+        if orphans:
+            print(f"[runs] 回收 {orphans} 条中断遗留的 running 记录", flush=True)
+    except Exception:  # noqa: BLE001 - 启动阶段绝不因清理失败而拒服务
+        pass
     yield
     tasks = list(_HARNESS_TASKS)
     for task in tasks:
@@ -2096,7 +2104,7 @@ async def api_settings_models(runtime: str | None = None):
 
 @app.post("/api/settings/harness/models/{runtime}")
 async def api_harness_models(runtime: str):
-    if runtime not in ("codex", "opencode", "hermes"):
+    if runtime not in ("codex", "opencode", "hermes", "pi"):
         raise HTTPException(400, "此底座不支持原生模型列表")
     from easel.harnesses.base import RunRequest
     from easel.harnesses.models import available_models
@@ -3181,6 +3189,53 @@ class _CrossProcLock:
             self.acquired = False
 
 
+def _reconcile_orphan_runs(session_id: str = "") -> int:
+    """把上一个进程遗留的 `running` 记录收敛成 `unknown`，返回清理条数。
+
+    `runs_active_session` 是 `(session_id) WHERE state='running'` 的唯一索引，一个会话
+    只允许一条 running。进程被强杀（Ctrl+C、关控制台、崩溃、`kill`）时这一轮走不到
+    终态，记录就永远停在 running，之后该会话每次发消息都在 queued→running 的 CAS 上
+    撞 RunConflict("Session already has a running turn")，而前端只看到一句笼统的
+    「Agent 执行失败」，会话等于半永久锁死。
+
+    判据是跨进程会话锁：flock / msvcrt 锁随持有进程退出自动释放，因此「能拿到锁」
+    即可证明本机没有协作中的执行者。只做本地所有权判定，不推断远端请求的结果——
+    与 /api/chat/jobs/{id}/reconcile 完全同一语义，只是不再需要前端手动触发。
+    """
+    try:
+        store = RunStore(SESSIONS_DIR / "runs.sqlite3")
+        records = store.for_session(session_id) if session_id else store.running()
+    except (OSError, sqlite3.Error, UnsupportedSchema):
+        return 0
+    cleared = 0
+    for record in records:
+        if record.state != "running" or not record.owner_id:
+            continue
+        lock = _CrossProcLock(record.session_id)
+        if not lock.acquire(0):
+            lock.release()          # 有活着的执行者，不能动别人的记录
+            continue
+        try:
+            store.transition(record.turn_id, expected_version=record.version,
+                             state="unknown", owner_id=record.owner_id)
+            cleared += 1
+        except (InvalidTransition, RunConflict, OSError, sqlite3.Error, UnsupportedSchema):
+            pass                    # 版本已变或已被别人收敛，跳过即可
+        finally:
+            lock.release()
+    return cleared
+
+
+async def _mark_running(run: DirectChatRun, sk: str) -> None:
+    """queued→running；若撞上孤儿 running 记录，先按锁状态自愈再重试一次。"""
+    try:
+        await run.transition("running")
+    except RunConflict:
+        if not await asyncio.to_thread(_reconcile_orphan_runs, sk):
+            raise                   # 有活着的执行者，交给调用方处理
+        await run.transition("running")
+
+
 def _turn_file(sk: str) -> Path:
     """每会话最近一轮结果的落盘路径（sk 做文件名安全化）。"""
     safe = re.sub(r"[^A-Za-z0-9_.-]", "_", sk)[:120]
@@ -3360,7 +3415,10 @@ async def _run_harness_chat(req: ChatRequest, sk: str, message: str, runtime: st
         native_id = record.get("native_id", "")
         harness_store.bind(SESSIONS_DIR, sk, runtime, native_id)
         if run is not None:
-            await run.transition("running")
+            try:
+                await _mark_running(run, sk)
+            except RunConflict:
+                raise HarnessError("该会话有一条未收尾的任务记录，请稍后重试或新开对话") from None
         _STOPPED_CHAT.discard(sk)
         proc._task = task
         _RUNNING_CHAT[sk] = proc
@@ -3390,8 +3448,14 @@ async def _run_harness_chat(req: ChatRequest, sk: str, message: str, runtime: st
     except (HarnessError, HTTPException) as error:
         error_message = _scrub_secrets(str(error.detail if isinstance(error, HTTPException) else error))
         emit("error", error_message)
-    except Exception:
-        error_message = "Agent 执行失败，请检查本机 CLI、登录和模型配置"
+    except Exception as error:  # noqa: BLE001
+        # An uncaught adapter bug used to vanish into this generic message. Keep the
+        # traceback in the server log and surface the concrete reason to the user.
+        import traceback
+        traceback.print_exc()
+        detail = _scrub_secrets(str(error).strip())[:160]
+        error_message = ("Agent 执行失败，请检查本机 CLI、登录和模型配置"
+                         + (f"（{type(error).__name__}: {detail}）" if detail else ""))
         emit("error", error_message)
     finally:
         try:
@@ -3469,7 +3533,7 @@ async def _run_direct_chat(req: ChatRequest, sk: str, content, system: str, emit
                 or (OPENCLAW_SESSIONS_DIR / f"{_openclaw_session_id(pk)}.jsonl").is_file()):
             raise DirectAPIError("此会话属于 OpenClaw，请新建会话使用 API 直连")
         if run is not None:
-            await run.transition("running")
+            await _mark_running(run, sk)
         _save_turn(pk, "running", "", {"turn_id": turn_id})
         claimed = True
         proc._task = asyncio.current_task()
@@ -3754,6 +3818,8 @@ async def _reserve_chat_run(req: ChatRequest, runtime: str):
     if _job_event_file(turn_id).exists():
         raise HTTPException(409, "此任务已有事件记录，请恢复事件流或使用新的任务标识")
     session_id = req.sessionId or f"web-{uuid.uuid4().hex}"
+    # 上一进程被强杀留下的 running 记录会永久占住该会话，准入前先按锁状态自愈。
+    await asyncio.to_thread(_reconcile_orphan_runs, session_id)
     run = DirectChatRun(SESSIONS_DIR / "runs.sqlite3", "direct_api" if runtime == "api" else runtime)
     try:
         await run.create(turn_id, session_id)
@@ -3978,7 +4044,7 @@ async def api_chat_stream(req: ChatRequest):
 
             if _chat_backend(sk) != "openclaw":
                 raise HarnessError("底座已切换，请使用新对话重试")
-            await run.transition("running")
+            await _mark_running(run, sk)
 
             # Only the owner of both locks may replace the session snapshot.
             _save_turn(pk, "running", "", {"turn_id": turn_id})
@@ -6269,6 +6335,17 @@ if __name__ == "__main__":
     openclaw_base_cmd.cache_clear()
     port = int(os.environ.get("EASEL_PORT", "7860"))
     proxy_url = os.environ.get("VSCODE_PROXY_URI", "").replace("{{port}}", str(port))
+    # 无控制台启动（WMI DETACHED_PROCESS）时两条老路都不通：cmd 的 `>>` 拿不到可用
+    # 句柄（文件被创建但永远 0 字节），而被杀进程残留的句柄还会把旧文件锁成只读
+    # （append 直接 PermissionError）。所以由进程自己开一个新文件、行缓冲写入。
+    try:
+        _log_path = PROJECT_ROOT / "logs" / "web.log"
+        _log_path.parent.mkdir(parents=True, exist_ok=True)
+        _log_file = open(_log_path, "a", encoding="utf-8", buffering=1)
+        sys.stdout = _log_file
+        sys.stderr = _log_file
+    except OSError:
+        pass
     print("\n  ✦ Easel Web")
     print(f"  http://localhost:{port}")
     if proxy_url:

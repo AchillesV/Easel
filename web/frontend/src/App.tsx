@@ -27,10 +27,35 @@ import {
   updateSessionTitle,
   loadActiveId,
   saveActiveId,
+  stashComposerDraft,
 } from './lib/store';
 import type { ChatSession, ChatMessage, StreamState } from './lib/store';
 
 const ONBOARDING_SEEN_KEY = 'easel_onboarding_seen';
+
+/**
+ * 启动参数：`?new=1` 强制开一个新对话（不受「续接上次会话」和跨标签探测影响），
+ * `?q=...` 把文字预填进输入框。解析后立刻从地址栏抹掉，刷新不会重复触发。
+ * 放在模块顶层是为了在任何组件挂载前就拿到值——ChatPage 的首个 effect 要消费草稿。
+ */
+const BOOT: { forceNew: boolean; draft: string } = (() => {
+  const idle = { forceNew: false, draft: '' };
+  try {
+    const url = new URL(window.location.href);
+    const raw = url.searchParams.get('new');
+    const forceNew = raw !== null && raw !== '0';
+    const draft = url.searchParams.get('q') ?? '';
+    if (!forceNew && !draft) return idle;
+    url.searchParams.delete('new');
+    url.searchParams.delete('q');
+    const rest = url.searchParams.toString();
+    window.history.replaceState({}, '', `${url.pathname}${rest ? `?${rest}` : ''}${url.hash}`);
+    if (draft) stashComposerDraft(draft);
+    return { forceNew, draft };
+  } catch {
+    return idle;
+  }
+})();
 
 function onboardingSeen(): boolean {
   const current = localStorage.getItem(ONBOARDING_SEEN_KEY);
@@ -46,7 +71,8 @@ function onboardingSeen(): boolean {
 }
 
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<Page>('dashboard');
+  // ?new=1 进来的直接落在对话页：否则新会话建好了，人却停在工作台，还得自己点一下。
+  const [currentPage, setCurrentPage] = useState<Page>(BOOT.forceNew ? 'chat' : 'dashboard');
   const [personas, setPersonas] = useState<PersonaItem[]>([]);
   const [personasLoaded, setPersonasLoaded] = useState(false);
   const personaRequestId = useRef(0);
@@ -131,6 +157,12 @@ export default function App() {
       }
     };
     ch?.addEventListener('message', onMsg);
+
+    // 0) 带 ?new=1 进入：无条件开新对话（外部链接/命令一键起新会话）
+    if (BOOT.forceNew) {
+      openNew(existing);
+      return () => { ch?.removeEventListener('message', onMsg); ch?.close(); };
+    }
 
     // 1) 本标签刷新：续本标签原会话
     let tabOwn: string | null = null;

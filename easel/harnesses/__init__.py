@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .acp import ACPAdapter, OpenCodeAdapter
 from .hermes import HermesAdapter
+from .pi import PiAdapter
 from .base import Descriptor, HarnessError, RunRequest
 from .codex import CodexAdapter
 from .commands import acp_command, base_command
@@ -14,7 +15,7 @@ from .store import settings
 OPENCLAW = Descriptor("openclaw", "OpenClaw", "gateway / CLI", "运行原有安装流程")
 CHAT_ONLY = Descriptor("api", "仅聊天模式", "模型 API 直连", "在模型配置中填写地址、模型与 Key")
 ADAPTERS = {adapter.descriptor.id: adapter for adapter in
-            (OpenCodeAdapter(), CodexAdapter(), ACPAdapter(), HermesAdapter())}
+            (OpenCodeAdapter(), CodexAdapter(), ACPAdapter(), HermesAdapter(), PiAdapter())}
 
 
 def adapter(runtime: str):
@@ -40,6 +41,9 @@ def describe(runtime: str) -> dict:
             from .hermes import available
             if not available():
                 raise HarnessError("Hermes ACP 未安装或不可用")
+        elif runtime == "pi":
+            from .commands import pi_command
+            pi_command()
         else:
             base_command(runtime)
         result["installed"] = True

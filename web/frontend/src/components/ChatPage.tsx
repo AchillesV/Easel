@@ -4,6 +4,7 @@ import QuestionCards from './QuestionCards';
 import BrushEntry from './BrushEntry';
 import RunRecovery from './RunRecovery';
 import type { ChatSession, ChatMessage, StreamState } from '../lib/store';
+import { takeComposerDraft } from '../lib/store';
 import { uploadFiles, adoptOversize } from '../lib/api';
 import type { UploadedFile } from '../lib/api';
 import { IconArrowUp, IconStop, IconPlus, IconFile } from './icons';
@@ -43,11 +44,25 @@ export default function ChatPage({ apiDirect, session, stream, onSend, onStop, o
   const [attachments, setAttachments] = useState<UploadedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+
   const [maxMb, setMaxMb] = useState(50);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
+
+  // ?q=... 预填的草稿：只在挂载时取一次（取完即清），切换会话/刷新都不会覆盖你正在敲的内容。
+  useEffect(() => {
+    const seed = takeComposerDraft();
+    if (!seed) return;
+    setInput(seed);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(seed.length, seed.length);
+    });
+  }, []);
 
   const isStreaming = !!stream;
   const isEmpty = session.messages.length === 0 && !isStreaming;

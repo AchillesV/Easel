@@ -15,8 +15,8 @@ import sqlite3
 from easel.timeouts import TIMEOUT_RUN_STORE
 
 
-SCHEMA_VERSION = 3
-BACKENDS = frozenset({"openclaw", "direct_api", "codex", "opencode", "acp", "hermes"})
+SCHEMA_VERSION = 4
+BACKENDS = frozenset({"openclaw", "direct_api", "codex", "opencode", "acp", "hermes", "pi"})
 _FINAL = frozenset({"succeeded", "failed", "cancelled", "interrupted", "unknown"})
 _TRANSITIONS = {"queued": {"running", "failed", "cancelled"}, "running": _FINAL}
 
@@ -99,10 +99,10 @@ class RunStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connection(initialize=True, write=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version in (0, 1, 2):
+            if version in (0, 1, 2, 3):
                 if version == 0 and db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
                     raise UnsupportedSchema("Unversioned database is not an empty run store")
-                if version in (1, 2):
+                if version in (1, 2, 3):
                     # Rebuild the CHECK constraint transactionally. Old readers
                     # reject v2 rather than writing through a changed schema.
                     db.execute("ALTER TABLE runs RENAME TO runs_previous")
@@ -113,7 +113,7 @@ class RunStore:
                         turn_id TEXT PRIMARY KEY NOT NULL,
                         session_id TEXT NOT NULL,
                         backend TEXT NOT NULL CHECK (backend IN
-                            ('openclaw', 'direct_api', 'codex', 'opencode', 'acp', 'hermes')),
+                            ('openclaw', 'direct_api', 'codex', 'opencode', 'acp', 'hermes', 'pi')),
                         state TEXT NOT NULL CHECK (state IN
                             ('queued','running','succeeded','failed','cancelled','interrupted','unknown')),
                         version INTEGER NOT NULL CHECK (version > 0),
@@ -129,7 +129,7 @@ class RunStore:
                 db.execute("CREATE INDEX runs_session ON runs(session_id, created_at, turn_id)")
                 db.execute("CREATE UNIQUE INDEX runs_active_session ON runs(session_id) "
                            "WHERE state='running'")
-                if version in (1, 2):
+                if version in (1, 2, 3):
                     db.execute("INSERT INTO runs SELECT * FROM runs_previous")
                     db.execute("DROP TABLE runs_previous")
                 db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -181,6 +181,18 @@ class RunStore:
         with self._connection() as db:
             rows = db.execute("SELECT * FROM runs WHERE session_id=? ORDER BY created_at, turn_id",
                               (session_id,)).fetchall()
+        return [_record(row) for row in rows]
+
+    def running(self) -> list[RunRecord]:
+        """Every run still marked running, across sessions.
+
+        Only an executor's own CAS may leave `running`; a killed process leaves
+        its row behind. Callers must establish liveness themselves before
+        assuming such a row is orphaned.
+        """
+        with self._connection() as db:
+            rows = db.execute("SELECT * FROM runs WHERE state='running' "
+                              "ORDER BY created_at, turn_id").fetchall()
         return [_record(row) for row in rows]
 
     def transition(self, turn_id: str, *, expected_version: int, state: str,

@@ -140,6 +140,21 @@ export function saveSessions(sessions: ChatSession[]): boolean {
   }
 }
 
+/**
+ * 跨页面传递的输入框草稿（不进 localStorage，只活在本次页面生命周期内）。
+ * 由启动参数 ?q=... 写入，ChatPage 首次挂载时消费一次——这样外部脚本/链接
+ * 能直接把「一句话交代」摆进输入框，省掉复制粘贴。
+ */
+let composerDraft: string | null = null;
+export function stashComposerDraft(text: string): void {
+  if (text) composerDraft = text;
+}
+export function takeComposerDraft(): string {
+  const text = composerDraft;
+  composerDraft = null;
+  return text ?? '';
+}
+
 export function createSession(persona?: string): ChatSession {
   return {
     id: generateId(),

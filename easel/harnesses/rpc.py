@@ -34,6 +34,13 @@ async def close_sessions(session_key: str | None = None, *, runtime: str | None 
         _POOLS.pop(loop, None)
     for key, entry in selected:
         await entry["rpc"].__aexit__()
+    # pi keeps its own process pool (non JSON-RPC protocol); close it here so every
+    # settings change, login flow and shutdown path cleans it up too.
+    try:
+        from .pi import close_sessions as close_pi_sessions
+        await close_pi_sessions(session_key, runtime=runtime)
+    except ImportError:
+        pass
 
 
 @asynccontextmanager
