@@ -1,0 +1,15 @@
+{
+ "_how": "每期的增强档资产清单。先填 items → 按 references/04-renoise.md 写提示词 → gen_local.py 加 --dry-run 打印计划 → 用户在对话里确认 → 去掉 --dry-run 真跑 → 产物按 file 落盘、status 改 done。图和视频的可能耗时写进 plan 给用户看。status: plan / approved / done / dropped。",
+ "style_prefix": "统一画风前缀（每张图提示词开头都带上，保证整期一个味道）",
+ "items": [
+  {"id": "a01", "kind": "image", "use": "B01 冷开场全屏底图", "model": "qwen-image-2.1", "ratio": "16:9", "seed": 1234, "prompt": "", "file": "img/a01.png", "status": "plan"},
+  {"id": "v01", "kind": "video", "use": "B09 主视觉动态镜头（从 a05 首帧起）", "model": "minimax-h3", "ratio": "16:9", "duration": 5, "first_frame": "img/a05.png", "prompt": "", "file": "clips/v01.mp4", "status": "plan"},
+  {"id": "s01", "kind": "sfx", "use": "B07 揭晓的钟声", "engine": "earshot", "duration": 3, "prompt": "", "file": "audio/sfx_bell.wav", "status": "plan"}
+ ],
+ "_notes": [
+  "kind：image / video / sfx。视频的 first_frame 写同清单里某张图的 file，先跑图再跑视频。",
+  "本地没有整段配乐和音效生成模型：配乐用强制 vibe-bgm（fit_bgm.py），音效用 earshot 代码音效。",
+  "同一张不满意改 seed 重跑；同一角色要多张一致时固定 seed + 同一 style_prefix，但仍会漂。",
+  "4K、精确结构图、同一角色多张严格一致 —— 本地做不到，退回代码方案。"
+ ]
+}
