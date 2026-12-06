@@ -2,7 +2,7 @@
 """新建一期知识短片（建在 ai-teardown 的 cine 引擎上）。
 
 用法：
-  python3 <root>/skills/builtin/vibe-knowledge/tools/new_film.py <期号> --template A --title "本福特定律" [--ws ~/Desktop/vibe-knowledge] [--series vk]
+  python3 <root>/skills/builtin/vibe-knowledge/tools/new_film.py <期号> --template A --title "本福特定律" [--ws <root>/outputs/vibe-knowledge] [--series vk]
          [--voice-ref <你的 10–30 秒录音.wav>] [--ratio 16:9]
 
 做的事：
@@ -22,6 +22,19 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 # Easel 移植：技能装在 <root>/skills/builtin/ 下，按 __file__ 相对解析，别写死 ~/.claude
 AT = SKILL.parent / "ai-teardown"
+def _find_root() -> Path:
+    """项目根 = 含 outputs/ 的那一层，并把 outputs 符号链接解析回真实位置（.env 只在项目根有）。"""
+    for p in Path(__file__).resolve().parents:
+        out = p / "outputs"
+        if out.is_dir():
+            return out.resolve().parent
+    return Path(__file__).resolve().parents[-1]
+
+
+ROOT = _find_root()   # Easel 项目根 / 运行工作区
+# Easel 产物规范：内容必须落在 <root>/outputs/<主题>/ 下（见 skills/shared/scripts/output_paths.py），
+# 否则 ai-image-gen / ai-video-gen 会拒绝写入。原版默认是桌面目录，这里改到 outputs 下。
+DEFAULT_WS = ROOT / "outputs/vibe-knowledge"
 DEFAULT_REF = Path(os.environ.get("VK_VOICE_REF") or Path(__file__).resolve().parents[1] / "assets/voice/default-voice-ref.wav")   # 默认：AI 设计的「科技博主沉稳男声」；想用自己的克隆音色就传 --voice-ref 或设 VK_VOICE_REF
 
 SEEK = 'pg.evaluate("(t) => window.__film.seek(t)", t)'
@@ -65,7 +78,7 @@ def main():
     ap.add_argument("id")
     ap.add_argument("--template", required=True, choices=list("ABCDEF"))
     ap.add_argument("--title", required=True)
-    ap.add_argument("--ws", default=str(Path.home() / "Desktop/vibe-knowledge"))
+    ap.add_argument("--ws", default=str(DEFAULT_WS))
     ap.add_argument("--series", default="vk")
     ap.add_argument("--voice-ref", default=str(DEFAULT_REF))
     a = ap.parse_args()

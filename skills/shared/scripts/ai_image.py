@@ -537,10 +537,24 @@ def _save_async_images(task_data: dict[str, Any], output: str, fmt: str) -> list
 
 # ── 子命令：text2img ──────────────────────────────────────
 
+def _parse_extra(raw: str | None) -> dict[str, Any]:
+    """把 --extra 的 JSON 字符串解析成 dict；空值返回空 dict。"""
+    if not raw or not raw.strip():
+        return {}
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        fail(f"--extra 不是合法 JSON：{exc}")
+    if not isinstance(obj, dict):
+        fail("--extra 必须是 JSON 对象，例如 '{\"seed\": 123}'")
+    return obj
+
+
 def cmd_text2img(args: argparse.Namespace) -> None:
     prompt = (args.prompt or "").strip()
     if not prompt:
         fail("prompt 不能为空。")
+    extra = _parse_extra(getattr(args, "extra", None))
     base_url, model, api_key, _ = load_and_require()
     mode = detect_mode(base_url, args.mode)
     print(f"[text2img] 模式={mode} base_url={base_url} model={model}", file=sys.stderr)
@@ -550,6 +564,9 @@ def cmd_text2img(args: argparse.Namespace) -> None:
             "model": model, "prompt": prompt, "n": args.n,
             "size": size_to_ratio(args.size), "resolution": args.resolution,
         }
+        if extra:
+            payload.update(extra)
+            print(f"[text2img] extra 已并入请求体：{sorted(extra)}", file=sys.stderr)
         paths = run_async(base_url, api_key, payload, args.output, args.format,
                           args.poll_interval, args.timeout)
     elif detect_provider(base_url) == "agnes":
@@ -559,6 +576,9 @@ def cmd_text2img(args: argparse.Namespace) -> None:
         payload = {"model": model, "prompt": prompt, "n": args.n, "size": args.size}
         if args.quality:
             payload["quality"] = args.quality
+        if extra:
+            payload.update(extra)
+            print(f"[text2img] extra 已并入请求体：{sorted(extra)}", file=sys.stderr)
         endpoint = _api_url(base_url, "images/generations")
         print(f"[sync] 提交生成请求到 {endpoint}...", file=sys.stderr)
         result = http_post(endpoint, api_key, payload, timeout=180)
@@ -809,6 +829,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p_t2i = sub.add_parser("text2img", help="文生图：--prompt → 图片")
     p_t2i.add_argument("--prompt", required=True, help="图片生成 Prompt。")
     p_t2i.add_argument("--quality", help="同步模式质量参数，如 low/medium/high。")
+    p_t2i.add_argument("--extra",
+                       help='额外请求参数（JSON 对象），原样并入请求体，用于透传 provider 扩展字段。'
+                            '例如自建/本地服务常见 \'{"seed":123,"steps":25,"cfg":4.0}\'。'
+                            '同名键会覆盖脚本默认值，谨慎使用。')
     _add_common_output(p_t2i)
     p_t2i.set_defaults(func=cmd_text2img)
 

@@ -1,5 +1,5 @@
 {
- "_how": "每期的增强档资产清单。先填 items → 按 references/04-renoise.md 写提示词 → gen_local.py 加 --dry-run 打印计划 → 用户在对话里确认 → 去掉 --dry-run 真跑 → 产物按 file 落盘、status 改 done。图和视频的可能耗时写进 plan 给用户看。status: plan / approved / done / dropped。",
+ "_how": "每期的增强档资产清单。先填 items → 按 references/04-renoise.md 写提示词 → gen_local.py 加 --dry-run 打印计划 → 用户在对话里确认 → 去掉 --dry-run 真跑 → 产物按 file 落盘、status 改 done。gen_local.py 是薄壳，底层转调技能库的 ai-image-gen（生图）/ ai-video-gen（生视频）；model 字段写当前 provider 的模型名即可。图和视频的可能耗时写进 plan 给用户看。status: plan / approved / done / dropped。",
  "style_prefix": "统一画风前缀（每张图提示词开头都带上，保证整期一个味道）",
  "items": [
   {"id": "a01", "kind": "image", "use": "B01 冷开场全屏底图", "model": "qwen-image-2.1", "ratio": "16:9", "seed": 1234, "prompt": "", "file": "img/a01.png", "status": "plan"},

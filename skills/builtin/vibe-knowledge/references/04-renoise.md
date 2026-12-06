@@ -1,15 +1,21 @@
 # 04 · 增强层：图、视频、音效
 
-**Easel 移植版**：原 skill 的增强层走 Renoise 云端 MCP（Midjourney / GPT Image / Wan 3.0 / ElevenLabs，按积分计费）。
-这里换成本机 ComfyUI 桥接（`<root>/tools/comfy_bridge.py`，OpenAI 兼容接口）：
+**Easel 移植版（第三次迭代）**：原 skill 的增强层走 Renoise 云端 MCP（Midjourney / GPT Image / Wan 3.0 / ElevenLabs，按积分计费）。
+现在**不再自己发 HTTP 请求**，而是转调技能库里已有的两个官方技能：
 
-| 本机模型 | 干什么 | 端点 |
+| 用哪个技能 | 共享脚本 | 负责 |
 |---|---|---|
-| `qwen-image-2.1` | 文生图（场景配图、主视觉、氛围） | `POST /v1/images/generations` |
-| `minimax-h3` | 文/图生视频，24fps，**原生带音频**，1–15 秒 | `POST /v1/videos` → `GET /v1/videos/<id>` |
+| `ai-image-gen` | `<root>/skills/shared/scripts/ai_image.py` | 文生图 `text2img` / 图生图 `img2img` / 变体 |
+| `ai-video-gen` | `<root>/skills/shared/scripts/ai_video.py` | 文生视频 `text2video` / 首帧驱动 `image2video` |
 
-**不花积分，但要占显存**。统一用 `<root>/skills/builtin/vibe-knowledge/tools/gen_local.py` 调用，
-它把原 Renoise 的四步（`estimate_cost` → `create_tasks` → `wait_tasks` → `download_results`）压成一条命令。
+**好处**：换 provider 只改 `.env`，不动这份代码；`check` / `capabilities` / 输出路径校验全部继承官方实现。
+本机当前 `.env` 指向自建服务（`IMG_BASE_URL=http://127.0.0.1:8190/v1`，模型 `qwen-image-2.1`；
+`VIDEO_PROVIDER=openai-compatible`，模型 `minimax-h3`），也就是原来的 comfy_bridge 那条路——
+但**调用链已经归到技能层**，以后换 dashscope / ark / kling 只是改配置。
+
+`<root>/skills/builtin/vibe-knowledge/tools/gen_local.py` 保留成一个**薄壳**：CLI 不变（`list` / `image` / `video`），
+内部把参数翻译成上面两个脚本的命令行。原 Renoise 的四步（`estimate_cost` → `create_tasks` → `wait_tasks` → `download_results`）
+已经由技能层吸收成「一条命令跑完」。
 
 > **本机实测（2026-12-06，RTX 5070 Ti 16GB）**
 > - `qwen-image-2.1` 生图 **正常**：1376×768 一张约 110 秒，水墨/版画类画风质量好，`negative space` 能精确执行。
@@ -17,9 +23,8 @@
 >   而 ComfyUI 的 minimax 实现在 `model.py:742` 的 `torch.lerp(table[i0], …)` 处直接 `CUDA error: unknown error`
 >   （时间步表被 offload 到 CPU、`pos` 还在 GPU 的实现问题）。腾到只剩 llama-server 后仍报同一错，**不是显存调参能解决的**。
 > - 所以：**动态镜头默认走代码**（cine 的 vclip / 粒子 / 视差 / 3D 穿梭）。真要真实运动镜头，
->   要么换 24GB+ 显存的卡，要么用外部 API（用户自备）。`gen_local.py video` 接口保留，环境改善后可直接用。
-
-> 想切回原 Renoise 云端：见本文末尾「切回 Renoise」。基础档本来就不需要增强层，0 成本出片。
+>   要么换 24GB+ 显存的卡，要么在 `.env` 里换一个云端 provider（`ai-video-gen` 已原生支持 dashscope / ark / kling）。
+>   `gen_local.py video` 接口保留，环境一变就能直接用。
 
 ## 服务在不在（开工第一步）
 
@@ -27,9 +32,16 @@
 python3 <root>/skills/builtin/vibe-knowledge/tools/gen_local.py list
 ```
 
-正常输出三行，`served:` 里要能看到 `qwen-image-2.1, minimax-h3`。
-报连不上 → 本地服务没起，先跑 `<root>/tools/comfy_bridge.py`（依赖 ComfyUI 在 8188 跑着）。
-`served:` 里缺模型 → `comfy_bridge.py` 里 UNET/CLIP 文件名与实际下载的模型对不上，别硬跑。
+它实际做的是转调两个技能的 `check`：生图段打印 `IMG_BASE_URL / IMG_MODEL / key 脱敏`，
+视频段打印 provider 与所需环境变量。任一段报缺配置，按提示补 `.env` 里的三项：
+
+| 用途 | 变量 |
+|---|---|
+| 生图 | `IMG_BASE_URL` + `IMG_MODEL` + `IMG_API_KEY` |
+| 生视频 | `VIDEO_PROVIDER` + 该 provider 的 key（如 `VIDEO_API_KEY` + `VIDEO_BASE_URL`，或 `DASHSCOPE_API_KEY`） |
+
+本地服务没起时先跑 `<root>/tools/comfy_bridge.py`（依赖 ComfyUI 在 8188 跑着）。
+`served:` 里缺模型 → 桥接里 UNET/CLIP 文件名与实际下载的模型对不上，别硬跑。
 
 ## 生成前必须确认（替代原「报价确认」）
 
@@ -134,8 +146,23 @@ python3 <root>/skills/builtin/vibe-knowledge/tools/gen_local.py list
 - 生成画面一律角标「AI 示意图 / AI 生成画面」（plate、vclip 默认带）。
 - 本地生成不联网，私人素材不会外传——这条天然满足。
 
-## 切回 Renoise（可选）
+## 换 provider / 回云端（配置层面，不改代码）
 
-要用回原云端增强层：`get_account` / `estimate_cost` / `create_tasks` / `wait_tasks` / `download_results`
-这套 MCP 工具名和模型清单在上游仓库 `andyhuo520/vibe-knowledge` 的 `references/04-renoise.md` 里，
-装 `https://renoise.ai/api/public/mcp` 即可。两套可并存：本文命令负责本地，Renoise 负责本地做不到的（4K、角色一致性）。
+生图：改 `.env` 的 `IMG_BASE_URL` + `IMG_MODEL` + `IMG_API_KEY`。
+异步服务（apimart 一类，base_url 含 `apimart`）会自动走提交→轮询→下载，`--size` 改用比例写法（`16:9`）。
+
+生视频：改 `VIDEO_PROVIDER` 及对应 key。`ai-video-gen` 已内置：
+
+| provider | 服务 |
+|---|---|
+| `openai-compatible` | 本机桥接 / 任意 `/videos` 端点（当前用的） |
+| `dashscope` | 阿里通义万相 Wan |
+| `ark` | 火山 Seedance |
+| `kling` | 快手可灵（JWT） |
+| `agnes` | Agnes（默认带原生音频，外网走代理） |
+
+查某个 provider 的能力：`python3 <root>/skills/shared/scripts/ai_video.py capabilities --provider dashscope`。
+
+要走回原 Renoise 云端（MJ / GPT Image / Wan 3.0 / ElevenLabs 那一套），工具名与模型清单在上游仓库
+`andyhuo520/vibe-knowledge` 的 `references/04-renoise.md`，装 `https://renoise.ai/api/public/mcp` 即可。
+两套可并存：本文命令负责本地，Renoise 负责本地做不到的（4K、角色一致性）。

@@ -22,4 +22,4 @@
 
 ## 交付文件夹
 
-`~/Desktop/Vibe知识大赏_视频/第NN期_片名/`：成片（分享版，开头帧已是封面）、封面两张、标题和简介文本 `post.txt`、facts.md（出处备查）。
+`<root>/outputs/vibe-knowledge/成片/第NN期_片名/`：成片（分享版，开头帧已是封面）、封面两张、标题和简介文本 `post.txt`、facts.md（出处备查）。

@@ -1,6 +1,6 @@
 # 06 · 对标证据（2026-10-27 实测）
 
-完整报告：`~/Desktop/knowledge-video-research/分析报告.md`（时间轴拼图在 sheets/，屏幕字逐行在 ocr_out/）。
+完整报告：上游作者本机资料 `~/Desktop/knowledge-video-research/分析报告.md`（时间轴拼图在 sheets/，屏幕字逐行在 ocr_out/），**未随本仓移植**；下表是它的结论摘要。
 
 | 作者 · 作品 | 时长 | 赞 / 藏 | 旁白 | 母版 |
 |---|---|---|---|---|

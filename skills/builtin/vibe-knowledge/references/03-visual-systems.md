@@ -12,8 +12,8 @@
 
 ## 已验证样片（2026-10-27）
 
-5 套都已用代码渲染过同一段开场：`~/Desktop/vibe-knowledge/examples/vk/lessons/styles/film.js`（每套一个绘制函数：gufeng 用 01/scenes_base.js 分层剪影；starfield 画布星尘 + 金色光点画线 + 宋体细字；darkgold 琥珀色 SVG 描边逐笔画出 + 电量条；paper 宣纸渐变 + feGaussianBlur 晕染远山 + feTurbulence 毛笔边 + 宋体竖排 + 朱砂印；pixel 240×135 画布放大 8 倍 image-rendering:pixelated）。新一期选了某套风格，先从这里拷对应函数当起点。
-成片：`~/Desktop/Vibe知识大赏_视频/styles_风格样片集.mp4`，对比图同目录。
+5 套都已用代码渲染过同一段开场：`<root>/outputs/vibe-knowledge/examples/vk/lessons/styles/film.js`（每套一个绘制函数：gufeng 用 01/scenes_base.js 分层剪影；starfield 画布星尘 + 金色光点画线 + 宋体细字；darkgold 琥珀色 SVG 描边逐笔画出 + 电量条；paper 宣纸渐变 + feGaussianBlur 晕染远山 + feTurbulence 毛笔边 + 宋体竖排 + 朱砂印；pixel 240×135 画布放大 8 倍 image-rendering:pixelated）。新一期选了某套风格，先从这里拷对应函数当起点。
+成片：`<root>/outputs/vibe-knowledge/成片/styles_风格样片集.mp4`，对比图同目录。
 注意：自定义 timings 的拍号必须是 `B` + 数字（引擎只认 B\d+），否则页面报「时间写法不对」。
 
 ## 时代拼贴（母版 D 专用）
